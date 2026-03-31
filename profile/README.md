@@ -32,7 +32,6 @@ Chaque plugin est indépendant, mais s'intègre harmonieusement avec les autres 
 
 | Module | Description | Langage |
 |---|---|---|
-| [CorePlayer](https://github.com/TeamFReZ/FReZ-Hytale-mod-CorePlayer) | Gestion UUID, cycle de vie joueur — fondation de tous les plugins | Java |
 | [Persistence](https://github.com/TeamFReZ/FReZ-Hytale-mod-Persistence) | Sauvegarde asynchrone (MySQL, H2, JSON) via HytaleVault | Java |
 | [HUD](https://github.com/TeamFReZ/FReZ-Hytale-mod-Hud) | Interface utilisateur en jeu | Java |
 

@@ -11,7 +11,6 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Hytale-Modding-blueviolet?style=for-the-badge&logo=gamepad" alt="Hytale Modding" />
   <img src="https://img.shields.io/badge/Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java" />
-  <img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Architecture-ECS-0078D4?style=for-the-badge" alt="ECS" />
 </p>
 
@@ -22,84 +21,90 @@
 **FReZ** est un écosystème de mods Hytale conçu pour offrir une expérience de jeu **MMO-RPG immersive et modulaire**.  
 Chaque plugin est indépendant, mais s'intègre harmonieusement avec les autres pour former un serveur de jeu de rôle complet — villages, économie, métiers, personnages, PNJ, quêtes et bien plus encore.
 
-> 🏗️ Projet en développement actif · Architecture ECS · Java & Kotlin · Gradle
+> 🏗️ Projet en développement actif · Architecture ECS · Java 25 · Gradle
 
 ---
 
 ## 🧩 Modules de la Suite FReZ
 
-### 🔧 Couche fondamentale (Core)
+Statut : 🟢 fonctionnel · 🟡 partiel · 📝 spécifié, pas encore de code · ⚪ réservé (dépôt créé)
 
-| Module | Description | Langage |
+### 🔧 Socle
+
+| Module | Description | Statut |
 |---|---|---|
-| [Persistence](https://github.com/TeamFReZ/FReZ-Hytale-mod-Persistence) | Sauvegarde asynchrone (MySQL, H2, JSON) via HytaleVault | Java |
-| [HUD](https://github.com/TeamFReZ/FReZ-Hytale-mod-Hud) | Interface utilisateur en jeu | Java |
+| [Persistence](https://github.com/TeamFReZ/FReZ-Hytale-mod-Persistence) | Stockage asynchrone MySQL (HikariCP), repli local JSON | 🟢 |
+| [HUD](https://github.com/TeamFReZ/FReZ-Hytale-mod-Hud) | Interface en jeu partagée entre les plugins | 🟢 |
 
-### 🏛️ Gouvernance & Territoire
+### 🏛️ Territoire & Gouvernance
 
-| Module | Description | Langage |
+| Module | Description | Statut |
 |---|---|---|
-| [LandClaim](https://github.com/TeamFReZ/FReZ-Hytale-mod-LandClaim) | Claims cubiques/cylindriques, sous-claims, règles PvP/PvE | Java |
-| [Villages](https://github.com/TeamFReZ/FReZ-Hytale-mod-Villages) | Création de villages, élections, maires, citoyenneté | Java |
-| [AccessControl](https://github.com/TeamFReZ/FReZ-Hytale-mod-AccessControl) | Contrôle d'accès aux zones et structures | Kotlin |
-| [HytaleGuard](https://github.com/TeamFReZ/HytaleGuard) | Protection de zones avancée | — |
+| [LandClaim](https://github.com/TeamFReZ/FReZ-Hytale-mod-LandClaim) | Claims cuboïdes et cylindriques, flags de protection, spawn protégé | 🟢 |
+| [Villages](https://github.com/TeamFReZ/FReZ-Hytale-mod-Villages) | Villages admin, parcelles, banque de village, élections | 🟢 |
+| [AccessControl](https://github.com/TeamFReZ/FReZ-Hytale-mod-AccessControl) | Contrôle d'accès aux zones et structures | ⚪ |
 
 ### 💰 Économie & Commerce
 
-| Module | Description | Langage |
+| Module | Description | Statut |
 |---|---|---|
-| [Economy](https://github.com/TeamFReZ/FReZ-Hytale-mod-Economy) | Soldes, transactions sécurisées, API bancaire centrale | Java |
-| [Store](https://github.com/TeamFReZ/FReZ-Hytale-mod-Store) | Boutique en jeu et marketplace | Kotlin |
-| [Bank-Credit](https://github.com/TeamFReZ/FReZ-Hytale-mod-Bank-Credit) | Système bancaire et crédit joueur | Kotlin |
+| [Economy](https://github.com/TeamFReZ/FReZ-Hytale-mod-Economy) | Soldes et transactions | 🟢 |
+| [Shops](https://github.com/TeamFReZ/FReZ-Hytale-mod-Shops) | Boutiques | 🟢 |
+| [Store](https://github.com/TeamFReZ/FReZ-Hytale-mod-Store) | Boutique en jeu | ⚪ |
+| [Bank-Credit](https://github.com/TeamFReZ/FReZ-Hytale-mod-Bank-Credit) | Banque et crédit | ⚪ |
+| [GlobalMarket](https://github.com/TeamFReZ/FReZ-Hytale-mod-GlobalMarket) | Marché entre joueurs | ⚪ |
 
 ### 🧑‍🤝‍🧑 RolePlay & Progression
 
-| Module | Description | Langage |
+| Module | Description | Statut |
 |---|---|---|
-| [Character](https://github.com/TeamFReZ/FReZ-Hytale-mod-Character) | Attributs (force, agilité), apparence, compétences | Kotlin |
-| [Professions](https://github.com/TeamFReZ/FReZ-Hytale-mod-Professions) | Système de métiers avec XP, niveaux et talents | Java |
-| [RPG](https://github.com/TeamFReZ/FReZ-Hytale-mod-RPG) | Méchaniques RPG globales et progression | Kotlin |
-| [Dialogue](https://github.com/TeamFReZ/FReZ-Hytale-mod-Dialogue) | Dialogues non-linéaires avec PNJ, choix narratifs | Kotlin |
-| [NPC](https://github.com/TeamFReZ/FReZ-Hytale-mod-Npc) | Gestion avancée des PNJ | Java |
+| [Professions](https://github.com/TeamFReZ/FReZ-Hytale-mod-Professions) | Métiers avec XP, niveaux et talents | 🟢 |
+| [NPC](https://github.com/TeamFReZ/FReZ-Hytale-mod-Npc) | Gestion des PNJ | 🟡 |
+| [Character](https://github.com/TeamFReZ/FReZ-Hytale-mod-Character) | Attributs, niveaux, XP | 📝 |
+| [Dialogue](https://github.com/TeamFReZ/FReZ-Hytale-mod-Dialogue) | Dialogues avec les PNJ | 📝 |
+| [Quetes](https://github.com/TeamFReZ/FReZ-Hytale-mod-Quetes) | Quêtes | 📝 |
+| [Events](https://github.com/TeamFReZ/FReZ-Hytale-mod-Events) | Événements du monde | 📝 |
+| [Factions](https://github.com/TeamFReZ/FReZ-Hytale-mod-Factions) | Groupes, rangs, alliances | 📝 |
+| [RPG](https://github.com/TeamFReZ/FReZ-Hytale-mod-RPG) | Mécaniques RPG globales | ⚪ |
+| [Reputation](https://github.com/TeamFReZ/FReZ-Hytale-mod-Reputation) | Réputation par village ou faction | ⚪ |
 
-### 🌐 Infrastructure & Outils
+Autres dépôts réservés : Raids-Donjons, Transports-Caravanes, Agriculture-Elevage, PriorityQueue.
 
-| Module | Description | Langage |
-|---|---|---|
-| [FReZ-SiteWeb](https://github.com/TeamFReZ/FReZ-SiteWeb) | Site web officiel du projet | PHP |
-| [Nitrado Discord Bot](https://github.com/TeamFReZ/FReZ-Nitrado-Discord-Bot) | Bot Discord pour gérer les serveurs Nitrado (start/stop/status) | JavaScript |
+### 📚 Documentation
+
+| Dépôt | Contenu |
+|---|---|
+| [FReZ-Hytale-MMORPG-Docs](https://github.com/TeamFReZ/FReZ-Hytale-MMORPG-Docs) | Cadre du projet, cahier des charges, gameplay, architecture, roadmap |
 
 ---
 
 ## 🏗️ Architecture
 
+Chaque plugin est un JAR indépendant. Les dépendances obligatoires sont limitées au socle ; les autres intégrations (HUD, carte…) ne s'activent que si le plugin concerné est présent.
+
 ```
-FReZ Suite
-├── 🔧 CorePlayer          ← Base universelle
-│   └── Persistence        ← Stockage asynchrone
-│       ├── Economy        ← Finances
-│       │   ├── Store      ← Commerce
-│       │   └── Bank-Credit
-│       ├── LandClaim      ← Territoire
-│       │   └── Villages   ← Gouvernance
-│       ├── Character      ← Personnage
-│       │   ├── Professions
-│       │   └── RPG
-│       └── NPC            ← PNJ
-│           └── Dialogue   ← Narration
-└── HUD                    ← Interface
+Hytale + LuckPerms (permissions)
+├── Persistence            ← stockage
+│   ├── Economy
+│   │   ├── Professions
+│   │   ├── Shops
+│   │   └── Villages ──┐
+│   ├── LandClaim ─────┘   ← territoire
+│   └── NPC
+└── HUD                    ← intégration optionnelle pour tous
 ```
 
 ---
 
 ## 🛠️ Stack Technique
 
-- **Langage** : Java 17+ & Kotlin
-- **Build** : Gradle (multi-module)
+- **Langage** : Java 25
+- **Build** : Gradle
 - **Architecture** : ECS (Entity Component System)
-- **Base de données** : MySQL / H2 / JSON (configurable)
+- **Base de données** : MySQL, repli local JSON
+- **Permissions** : LuckPerms
 - **CI/CD** : GitHub Actions
-- **Plateforme cible** : Hytale SDK
+- **Plateforme cible** : serveur Hytale
 
 ---
 

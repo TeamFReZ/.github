@@ -20,9 +20,9 @@ on:
   workflow_call:
     inputs:
       java-version:
-        description: Version de Java (Hytale release tourne sous Java 27)
+        description: Version de Java (par défaut, java_version de gradle.properties)
         type: string
-        default: '27'
+        default: ''
       plugin-name:
         description: Nom du plugin sur le serveur (par défaut le nom du dépôt)
         type: string
@@ -46,25 +46,29 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      java: ${{ steps.meta.outputs.java }}
       plugin: ${{ steps.meta.outputs.plugin }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Version, Java et nom du plugin
+        id: meta
+        run: |
+          prop() { grep -E "^$1=" gradle.properties | cut -d= -f2 | tr -d '[:space:]'; }
+          java="${{ inputs.java-version }}"
+          [ -z "$java" ] && java="$(prop java_version)"
+          plugin="${{ inputs.plugin-name }}"
+          [ -z "$plugin" ] && plugin="${GITHUB_REPOSITORY#*/}"
+          echo "version=$(prop version)" >> "$GITHUB_OUTPUT"
+          echo "java=${java:-25}" >> "$GITHUB_OUTPUT"
+          echo "plugin=$plugin" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: ${{ steps.meta.outputs.java }}
 
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: Version et nom du plugin
-        id: meta
-        run: |
-          version="$(grep -E '^version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
-          plugin="${{ inputs.plugin-name }}"
-          [ -z "$plugin" ] && plugin="${GITHUB_REPOSITORY#*/}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "plugin=$plugin" >> "$GITHUB_OUTPUT"
 
       # « build » lance aussi les tests ; les tests qui touchent la base démarrent
       # un PostgreSQL jetable avec Testcontainers (Docker est disponible sur le runner).
@@ -162,7 +166,7 @@ jobs:
         if: inputs.publish-api
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: ${{ needs.build.outputs.java }}
 
       - name: Publication du JAR d'API
         if: inputs.publish-api

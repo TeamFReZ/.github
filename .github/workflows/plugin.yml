@@ -1,0 +1,173 @@
+# Workflow réutilisable de la suite FReZ : build, tests, déploiement SSH et publication.
+# Appelé par le workflow « ci.yml » de chaque plugin (voir FReZ-Hytale-mod-Template).
+#
+#   PR                 → build + tests, aucun déploiement
+#   push sur develop   → build + tests → déploiement sur l'instance « dev »
+#   push sur main      → build + tests → déploiement sur l'instance « prod »
+#                        (approbation de Jo via l'environnement GitHub « prod »)
+#                        → tag vX.Y.Z + release GitHub (+ JAR d'API si publish-api)
+#
+# Secrets d'organisation attendus (transmis par « secrets: inherit »), <ENV> = DEV ou PROD :
+#   FREZ_<ENV>_HOST         hôte SSH (ex. dev.teamfrez.eu)
+#   FREZ_<ENV>_USER         utilisateur SSH restreint (ex. deploy)
+#   FREZ_<ENV>_SSH_KEY      clé privée SSH de déploiement
+#   FREZ_<ENV>_KNOWN_HOSTS  empreinte du serveur (sortie de ssh-keyscan)
+# Les environnements GitHub « dev » et « prod » de chaque dépôt plugin portent la règle
+# d'approbation (prod) : voir scripts/setup-plugin-repo.sh.
+name: FReZ plugin
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: Version de Java (Hytale release tourne sous Java 27)
+        type: string
+        default: '27'
+      plugin-name:
+        description: Nom du plugin sur le serveur (par défaut le nom du dépôt)
+        type: string
+        default: ''
+      deploy:
+        description: Déployer sur dev (develop) et prod (main)
+        type: boolean
+        default: true
+      publish-api:
+        description: Publier le JAR d'API sur GitHub Packages (tâche Gradle « publish ») lors d'une mise en prod
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # tag et release GitHub
+  packages: write   # lecture des JAR d'API des autres plugins, publication du sien
+
+jobs:
+  build:
+    name: Build et tests
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      plugin: ${{ steps.meta.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version et nom du plugin
+        id: meta
+        run: |
+          version="$(grep -E '^version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
+          plugin="${{ inputs.plugin-name }}"
+          [ -z "$plugin" ] && plugin="${GITHUB_REPOSITORY#*/}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "plugin=$plugin" >> "$GITHUB_OUTPUT"
+
+      # « build » lance aussi les tests ; les tests qui touchent la base démarrent
+      # un PostgreSQL jetable avec Testcontainers (Docker est disponible sur le runner).
+      - name: Build
+        run: chmod +x gradlew && ./gradlew build --no-daemon
+        env:
+          CI: true
+          # Lecture des JAR d'API des autres plugins FReZ sur GitHub Packages
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Le JAR à déployer est le seul JAR qui n'est ni -api, ni -sources, ni -javadoc
+      - name: Sélection du JAR du plugin
+        run: |
+          mkdir -p dist
+          find build/libs -maxdepth 1 -name '*.jar' \
+            ! -name '*-api.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' \
+            -exec cp {} dist/plugin.jar \;
+          test -f dist/plugin.jar || { echo "Aucun JAR de plugin dans build/libs" >&2; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-jar
+          path: dist/plugin.jar
+          retention-days: 14
+
+  deploy:
+    name: Déploiement (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
+    needs: build
+    if: >-
+      inputs.deploy && github.event_name == 'push' &&
+      (github.ref_name == 'develop' || github.ref_name == 'main')
+    runs-on: ubuntu-latest
+    # L'environnement « prod » porte la règle d'approbation : le job attend le clic de Jo
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    concurrency:
+      group: deploy-${{ github.ref_name }}-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-jar
+
+      - name: Clé SSH
+        env:
+          FREZ_SSH_KEY: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_SSH_KEY || secrets.FREZ_DEV_SSH_KEY }}
+          FREZ_KNOWN_HOSTS: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_KNOWN_HOSTS || secrets.FREZ_DEV_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$FREZ_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$FREZ_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # Le JAR passe par l'entrée standard : côté serveur, la clé est restreinte au
+      # script frez-deploy (command= dans authorized_keys), qui lit la commande ci-dessous.
+      # En prod, frez-deploy sauvegarde la base avant de remplacer le JAR.
+      - name: Envoi et redémarrage
+        env:
+          INSTANCE: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+          FREZ_USER: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_USER || secrets.FREZ_DEV_USER }}
+          FREZ_HOST: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_HOST || secrets.FREZ_DEV_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes \
+            "$FREZ_USER@$FREZ_HOST" \
+            "deploy $INSTANCE ${{ needs.build.outputs.plugin }} ${{ needs.build.outputs.version }}" \
+            < plugin.jar
+
+  release:
+    name: Tag et release
+    needs: [build, deploy]
+    if: inputs.deploy && github.event_name == 'push' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-jar
+
+      - name: Tag et release GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PLUGIN: ${{ needs.build.outputs.plugin }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "La release v$VERSION existe déjà : pense à augmenter la version dans gradle.properties."
+            exit 0
+          fi
+          mv plugin.jar "$PLUGIN-$VERSION.jar"
+          gh release create "v$VERSION" "$PLUGIN-$VERSION.jar" \
+            --target "$GITHUB_SHA" --title "$PLUGIN $VERSION" --generate-notes
+
+      - uses: actions/setup-java@v4
+        if: inputs.publish-api
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - name: Publication du JAR d'API
+        if: inputs.publish-api
+        run: chmod +x gradlew && ./gradlew publish --no-daemon
+        env:
+          CI: true
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

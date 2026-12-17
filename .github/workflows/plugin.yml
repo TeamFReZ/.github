@@ -1,0 +1,131 @@
+# Workflow réutilisable de la suite FReZ : build, tests, déploiement SSH et publication.
+# Appelé par le workflow « ci.yml » de chaque plugin (voir FReZ-Hytale-mod-Template).
+#
+#   PR                          → build + tests, aucun déploiement
+#   push sur develop            → build + tests → déploiement sur l'instance « dev »
+#   push sur main               → build + tests seulement (rien ne part en prod tout seul)
+#   « Run workflow » sur main   → build + tests → déploiement sur l'instance « prod »
+#                                 → tag vX.Y.Z + release GitHub (+ JAR d'API si publish-api)
+#   « Run workflow » sur develop → redéploiement sur « dev »
+#
+# Pourquoi un bouton plutôt qu'une approbation d'environnement : l'organisation est en
+# GitHub Free, qui n'offre ni environnements protégés ni protection de branche sur les
+# dépôts privés. La mise en prod est donc un lancement manuel (workflow_dispatch), réservé
+# aux comptes listés dans l'entrée « prod-actors ».
+#
+# Secrets attendus (transmis par « secrets: inherit »), <ENV> = DEV ou PROD. En GitHub Free,
+# les secrets d'organisation ne sont pas lus par les dépôts privés : ce sont donc des secrets
+# de DÉPÔT, posés par scripts/setup-plugin-repo.sh.
+#   FREZ_<ENV>_HOST         hôte SSH (ex. dev.teamfrez.eu)
+#   FREZ_<ENV>_USER         utilisateur SSH restreint (ex. deploy)
+#   FREZ_<ENV>_SSH_KEY      clé privée SSH de déploiement
+#   FREZ_<ENV>_KNOWN_HOSTS  empreinte du serveur (sortie de ssh-keyscan)
+name: FReZ plugin
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: Version de Java (par défaut, java_version de gradle.properties)
+        type: string
+        default: ''
+      plugin-name:
+        description: Nom du plugin sur le serveur (par défaut le nom du dépôt)
+        type: string
+        default: ''
+      deploy:
+    name: Déploiement (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
+    needs: build
+    # dev : push ou lancement manuel sur develop ; prod : lancement manuel sur main uniquement
+    if: >-
+      inputs.deploy && (
+        (github.ref_name == 'develop' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
+        (github.ref_name == 'main' && github.event_name == 'workflow_dispatch')
+      )
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-${{ github.ref_name }}-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      # Le bouton « Run workflow » est visible de tous ceux qui ont l'écriture sur le dépôt :
+      # on refuse la prod à quiconque n'est pas dans prod-actors.
+      - name: Contrôle de l'auteur de la mise en prod
+        if: github.ref_name == 'main'
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          ALLOWED: ${{ inputs.prod-actors }}
+        run: |
+          IFS=',' read -ra allowed <<< "$ALLOWED"
+          for a in "${allowed[@]}"; do
+            [ "$(echo "$a" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" = "$(echo "$ACTOR" | tr '[:upper:]' '[:lower:]')" ] && exit 0
+          done
+          echo "::error::$ACTOR n'est pas autorisé à mettre en prod (prod-actors : $ALLOWED)"
+          exit 1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-jar
+
+      - name: Clé SSH
+        env:
+          FREZ_SSH_KEY: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_SSH_KEY || secrets.FREZ_DEV_SSH_KEY }}
+          FREZ_KNOWN_HOSTS: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_KNOWN_HOSTS || secrets.FREZ_DEV_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$FREZ_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$FREZ_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # Le JAR passe par l'entrée standard : côté serveur, la clé est restreinte au
+      # script frez-deploy (command= dans authorized_keys), qui lit la commande ci-dessous.
+      # En prod, frez-deploy sauvegarde la base avant de remplacer le JAR.
+      - name: Envoi et redémarrage
+        env:
+          INSTANCE: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+          FREZ_USER: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_USER || secrets.FREZ_DEV_USER }}
+          FREZ_HOST: ${{ github.ref_name == 'main' && secrets.FREZ_PROD_HOST || secrets.FREZ_DEV_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes \
+            "$FREZ_USER@$FREZ_HOST" \
+            "deploy $INSTANCE ${{ needs.build.outputs.plugin }} ${{ needs.build.outputs.version }}" \
+            < plugin.jar
+
+  release:
+    name: Tag et release
+    needs: [build, deploy]
+    if: inputs.deploy && github.event_name == 'workflow_dispatch' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-jar
+
+      - name: Tag et release GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PLUGIN: ${{ needs.build.outputs.plugin }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "La release v$VERSION existe déjà : pense à augmenter la version dans gradle.properties."
+            exit 0
+          fi
+          mv plugin.jar "$PLUGIN-$VERSION.jar"
+          gh release create "v$VERSION" "$PLUGIN-$VERSION.jar" \
+            --target "$GITHUB_SHA" --title "$PLUGIN $VERSION" --generate-notes
+
+      - uses: actions/setup-java@v4
+        if: inputs.publish-api
+        with:
+          distribution: temurin
+          java-version: ${{ needs.build.outputs.java }}
+
+      - name: Publication du JAR d'API
+        if: inputs.publish-api
+        run: chmod +x gradlew && ./gradlew publish --no-daemon
+        env:
+          CI: true
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

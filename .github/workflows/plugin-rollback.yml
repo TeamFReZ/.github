@@ -1,0 +1,69 @@
+# Workflow réutilisable : remet en place le JAR précédent d'un plugin sur une instance.
+# Appelé par le workflow « rollback.yml » de chaque plugin (lancement manuel depuis l'onglet Actions).
+name: FReZ plugin rollback
+
+on:
+  workflow_call:
+    inputs:
+      instance:
+        description: Instance visée (dev ou prod)
+        type: string
+        required: true
+      restore-db:
+        description: Restaurer aussi la base sauvegardée avant le dernier déploiement (prod uniquement ; annule les données écrites depuis)
+        type: boolean
+        default: false
+      prod-actors:
+        description: Comptes GitHub autorisés à agir sur la prod (séparés par des virgules)
+        type: string
+        default: jeanniardJ
+      plugin-name:
+        description: Nom du plugin sur le serveur (par défaut le nom du dépôt)
+        type: string
+        default: ''
+
+jobs:
+  rollback:
+    name: Rollback (${{ inputs.instance }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérification de l'instance
+        run: |
+          case "${{ inputs.instance }}" in dev|prod) ;; *) echo "Instance inconnue : ${{ inputs.instance }}" >&2; exit 1 ;; esac
+
+      # Pas d'environnement protégé en GitHub Free (dépôts privés) : on filtre l'auteur ici.
+      - name: Contrôle de l'auteur (prod)
+        if: inputs.instance == 'prod'
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          ALLOWED: ${{ inputs.prod-actors }}
+        run: |
+          IFS=',' read -ra allowed <<< "$ALLOWED"
+          for a in "${allowed[@]}"; do
+            [ "$(echo "$a" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" = "$(echo "$ACTOR" | tr '[:upper:]' '[:lower:]')" ] && exit 0
+          done
+          echo "::error::$ACTOR n'est pas autorisé à agir sur la prod (prod-actors : $ALLOWED)"
+          exit 1
+
+      - name: Clé SSH
+        env:
+          FREZ_SSH_KEY: ${{ inputs.instance == 'prod' && secrets.FREZ_PROD_SSH_KEY || secrets.FREZ_DEV_SSH_KEY }}
+          FREZ_KNOWN_HOSTS: ${{ inputs.instance == 'prod' && secrets.FREZ_PROD_KNOWN_HOSTS || secrets.FREZ_DEV_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$FREZ_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$FREZ_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Rollback
+        env:
+          FREZ_USER: ${{ inputs.instance == 'prod' && secrets.FREZ_PROD_USER || secrets.FREZ_DEV_USER }}
+          FREZ_HOST: ${{ inputs.instance == 'prod' && secrets.FREZ_PROD_HOST || secrets.FREZ_DEV_HOST }}
+        run: |
+          plugin="${{ inputs.plugin-name }}"
+          [ -z "$plugin" ] && plugin="${GITHUB_REPOSITORY#*/}"
+          restore=""
+          [ "${{ inputs.restore-db }}" = "true" ] && restore="restore-db"
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes \
+            "$FREZ_USER@$FREZ_HOST" \
+            "rollback ${{ inputs.instance }} $plugin $restore" < /dev/null

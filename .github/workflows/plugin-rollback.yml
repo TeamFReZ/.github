@@ -13,6 +13,10 @@ on:
         description: Restaurer aussi la base sauvegardée avant le dernier déploiement (prod uniquement ; annule les données écrites depuis)
         type: boolean
         default: false
+      prod-actors:
+        description: Comptes GitHub autorisés à agir sur la prod (séparés par des virgules)
+        type: string
+        default: jeanniardJ
       plugin-name:
         description: Nom du plugin sur le serveur (par défaut le nom du dépôt)
         type: string
@@ -22,11 +26,24 @@ jobs:
   rollback:
     name: Rollback (${{ inputs.instance }})
     runs-on: ubuntu-latest
-    environment: ${{ inputs.instance }}
     steps:
       - name: Vérification de l'instance
         run: |
           case "${{ inputs.instance }}" in dev|prod) ;; *) echo "Instance inconnue : ${{ inputs.instance }}" >&2; exit 1 ;; esac
+
+      # Pas d'environnement protégé en GitHub Free (dépôts privés) : on filtre l'auteur ici.
+      - name: Contrôle de l'auteur (prod)
+        if: inputs.instance == 'prod'
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          ALLOWED: ${{ inputs.prod-actors }}
+        run: |
+          IFS=',' read -ra allowed <<< "$ALLOWED"
+          for a in "${allowed[@]}"; do
+            [ "$(echo "$a" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" = "$(echo "$ACTOR" | tr '[:upper:]' '[:lower:]')" ] && exit 0
+          done
+          echo "::error::$ACTOR n'est pas autorisé à agir sur la prod (prod-actors : $ALLOWED)"
+          exit 1
 
       - name: Clé SSH
         env:
